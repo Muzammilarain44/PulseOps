@@ -6,7 +6,8 @@ import {
   Plus, Search, Settings, ShieldCheck, X, Zap,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { DATE_RANGES } from '../data/mock';
+import { DATE_RANGES } from '../types';
+import AuthScreen from './AuthScreen';
 import { Dropdown, Select, StatusBadge, Toasts } from './ui';
 import AddMonitorModal from './AddMonitorModal';
 
@@ -36,7 +37,7 @@ export function Logo({ compact = false }: { compact?: boolean }) {
 }
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
-  const { monitors, incidents, userName, setLoggedIn, setAddMonitorOpen } = useApp();
+  const { monitors, incidents, userName, user, logout, setAddMonitorOpen } = useApp();
   const activeIncidents = incidents.filter((i) => i.status !== 'resolved').length;
 
   return (
@@ -90,7 +91,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           <div className="rounded-2xl border border-line bg-card p-4">
             <div className="flex items-center gap-2">
               <Zap size={16} className="text-white" />
-              <p className="text-sm font-bold text-white">Pro plan</p>
+              <p className="text-sm font-bold capitalize text-white">{user?.plan ?? 'pro'} plan</p>
             </div>
             <p className="mt-1.5 text-[13px] font-medium leading-relaxed text-secondary">
               {monitors.length} of 50 monitors used. 30-second checks included.
@@ -113,10 +114,10 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-bold text-white">{userName}</p>
-            <p className="text-xs font-medium text-muted">Pro account</p>
+            <p className="text-xs font-medium capitalize text-muted">{user?.plan ?? 'pro'} account</p>
           </div>
           <button
-            onClick={() => setLoggedIn(false)}
+            onClick={() => void logout()}
             className="icon-btn !h-9 !w-9" aria-label="Log out" title="Log out"
           >
             <LogOut size={16} />
@@ -137,7 +138,7 @@ const NOTIF_ICON = {
 function Topbar({ onMenu }: { onMenu: () => void }) {
   const {
     search, setSearch, monitors, notifications, markAllRead, markRead,
-    dateRange, setDateRange, userName, setLoggedIn,
+    dateRange, setDateRange, userName, user, logout,
   } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
@@ -199,7 +200,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
 
         <div className="ml-auto flex items-center gap-2.5">
           <span className="hidden rounded-full border border-line bg-card px-3 py-1.5 text-xs font-bold text-secondary xl:inline-flex">
-            Demo data · backend not connected
+            Live data
           </span>
           <div className="hidden items-center gap-2 md:flex">
             <CalendarDays size={16} className="text-muted" />
@@ -271,7 +272,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
               <>
                 <div className="px-3 pb-2 pt-2">
                   <p className="text-sm font-extrabold text-white">{userName}</p>
-                  <p className="text-xs font-medium text-muted">muzammil@pulseops.io</p>
+                  <p className="text-xs font-medium text-muted">{user?.email}</p>
                 </div>
                 <div className="my-1 border-t border-line" />
                 <button className="menu-item" onClick={() => { close(); navigate('/settings'); }}>
@@ -284,7 +285,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
                   <CircleHelp size={16} /> Help & support
                 </button>
                 <div className="my-1 border-t border-line" />
-                <button className="menu-item" onClick={() => { close(); setLoggedIn(false); }}>
+                <button className="menu-item" onClick={() => { close(); void logout(); }}>
                   <LogOut size={16} /> Log out
                 </button>
               </>
@@ -296,36 +297,21 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
   );
 }
 
-function LoggedOut() {
-  const { setLoggedIn, userName } = useApp();
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-black px-5">
-      <div className="w-full max-w-[420px] animate-fadeUp rounded-3xl border border-line bg-card p-8 text-center shadow-card">
-        <div className="flex justify-center"><Logo /></div>
-        <h1 className="mt-7 text-2xl font-extrabold text-white">You are logged out</h1>
-        <p className="mt-2 text-sm font-medium leading-relaxed text-secondary">
-          Your monitors keep running in the background. Sign back in to see
-          uptime, incidents and analytics.
-        </p>
-        <button className="btn-primary mt-7 w-full !py-3" onClick={() => setLoggedIn(true)}>
-          Sign back in as {userName}
-        </button>
-        <p className="mt-4 text-xs font-medium text-muted">
-          Demo frontend — real authentication arrives with the backend.
-        </p>
-      </div>
-    </div>
-  );
-}
-
 export default function Layout({ children }: { children?: ReactNode }) {
-  const { loggedIn } = useApp();
+  const { user, authLoading, loadError, refreshData } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
 
   useEffect(() => { setMobileOpen(false); window.scrollTo({ top: 0 }); }, [location.pathname]);
 
-  if (!loggedIn) return <LoggedOut />;
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-black">
+        <p className="text-sm font-bold text-secondary">Loading PulseOps…</p>
+      </div>
+    );
+  }
+  if (!user) return <AuthScreen />;
 
   return (
     <div className="min-h-screen bg-black text-white">
@@ -353,10 +339,18 @@ export default function Layout({ children }: { children?: ReactNode }) {
       <div className="lg:pl-[264px]">
         <Topbar onMenu={() => setMobileOpen(true)} />
         <main className="mx-auto w-full max-w-[1600px] px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
+          {loadError && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 px-5 py-4">
+              <p className="text-sm font-semibold text-red-200">{loadError}</p>
+              <button className="btn-ghost !py-2 text-[13px]" onClick={() => void refreshData().catch(() => {})}>
+                Retry
+              </button>
+            </div>
+          )}
           {children ?? (<Suspense fallback={<div className="flex min-h-[50vh] items-center justify-center"><p className="text-sm font-bold text-secondary">Loading…</p></div>}><Outlet /></Suspense>)}
           <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-6 pb-2">
             <p className="text-xs font-medium text-muted">
-              PulseOps v1.0.0 · Frontend demo with realistic mock data — no live checks are running yet.
+              PulseOps v1.0.0 · Live monitoring data from your PulseOps backend.
             </p>
             <div className="flex gap-5 text-xs font-semibold text-secondary">
               <Link to="/status" className="transition hover:text-white">Status page</Link>

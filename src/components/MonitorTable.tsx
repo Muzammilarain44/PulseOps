@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import {
-  Eye, MoreHorizontal, Pause, Play, RefreshCw, ShieldCheck, Trash2, X,
+  Eye, MoreHorizontal, Pause, Pencil, Play, RefreshCw, ShieldCheck, Trash2, X,
 } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { Monitor } from '../data/mock';
-import { useApp } from '../context/AppContext';
+import type { Monitor } from '../types';
+import { errorMessage, useApp } from '../context/AppContext';
 import { ChartTooltip, Dropdown, StatusBadge } from './ui';
 
 export function MonitorDetailModal({ monitor, onClose }: { monitor: Monitor; onClose: () => void }) {
-  const { checkNow, toast } = useApp();
+  const { checkMonitor, toast } = useApp();
   const data = monitor.spark.map((v, i) => ({ label: `${i * 5}m ago`, response: v }));
   return (
     <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-6"
@@ -29,7 +29,7 @@ export function MonitorDetailModal({ monitor, onClose }: { monitor: Monitor; onC
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
             { label: 'Response time', value: monitor.status === 'offline' || monitor.status === 'paused' ? '—' : `${monitor.responseTime} ms` },
-            { label: 'Uptime (30d)', value: `${monitor.uptime30d.toFixed(2)}%` },
+            { label: 'Uptime (30d)', value: monitor.uptime30d === null ? '—' : `${monitor.uptime30d.toFixed(2)}%` },
             { label: 'Interval', value: monitor.interval },
             { label: 'Region', value: monitor.region },
           ].map((s) => (
@@ -78,7 +78,13 @@ export function MonitorDetailModal({ monitor, onClose }: { monitor: Monitor; onC
         <button
           className="btn-primary mt-6 w-full"
           disabled={monitor.status === 'paused'}
-          onClick={() => { checkNow(monitor.id); toast('Check completed', `${monitor.name} checked just now (demo data).`); onClose(); }}
+          onClick={async () => {
+            try {
+              await checkMonitor(monitor.id);
+              toast('Check completed', `${monitor.name} was checked just now.`);
+              onClose();
+            } catch (err) { toast('Check failed', errorMessage(err)); }
+          }}
         >
           <RefreshCw size={16} /> Check now
         </button>
@@ -88,7 +94,7 @@ export function MonitorDetailModal({ monitor, onClose }: { monitor: Monitor; onC
 }
 
 export default function MonitorTable({ monitors, compact = false }: { monitors: Monitor[]; compact?: boolean }) {
-  const { updateMonitor, deleteMonitor, checkNow, toast } = useApp();
+  const { deleteMonitor, pauseMonitor, resumeMonitor, checkMonitor, setEditingMonitor, toast } = useApp();
   const [detail, setDetail] = useState<Monitor | null>(null);
 
   if (monitors.length === 0) {
@@ -130,11 +136,11 @@ export default function MonitorTable({ monitors, compact = false }: { monitors: 
                 <td className="td"><StatusBadge status={m.status} /></td>
                 <td className="td">
                   <span className="font-bold text-white">
-                    {m.status === 'offline' || m.status === 'paused' ? '—' : `${m.responseTime} ms`}
+                    {m.responseTime === null ? '—' : `${Math.round(m.responseTime)} ms`}
                   </span>
                 </td>
                 {!compact && (
-                  <td className="td"><span className="font-bold text-white">{m.uptime30d.toFixed(2)}%</span></td>
+                  <td className="td"><span className="font-bold text-white">{m.uptime30d === null ? '—' : `${m.uptime30d.toFixed(2)}%`}</span></td>
                 )}
                 <td className="td font-medium">{m.lastChecked}</td>
                 <td className="td text-right">
@@ -148,32 +154,48 @@ export default function MonitorTable({ monitors, compact = false }: { monitors: 
                         <button className="menu-item" onClick={() => { setDetail(m); close(); }}>
                           <Eye size={16} /> View details
                         </button>
+                        <button className="menu-item" onClick={() => { setEditingMonitor(m); close(); }}>
+                          <Pencil size={16} /> Edit monitor
+                        </button>
                         <button className="menu-item" disabled={m.status === 'paused'}
-                          onClick={() => { checkNow(m.id); toast('Check completed', `${m.name} checked just now (demo data).`); close(); }}>
+                          onClick={async () => {
+                            close();
+                            try {
+                              await checkMonitor(m.id);
+                              toast('Check completed', `${m.name} was checked just now.`);
+                            } catch (err) { toast('Check failed', errorMessage(err)); }
+                          }}>
                           <RefreshCw size={16} /> Check now
                         </button>
                         {m.status === 'paused' ? (
-                          <button className="menu-item" onClick={() => {
-                            updateMonitor(m.id, { status: 'online', lastChecked: 'Just now', responseTime: 190 });
-                            toast('Monitor resumed', `${m.name} is being monitored again.`);
+                          <button className="menu-item" onClick={async () => {
                             close();
+                            try {
+                              await resumeMonitor(m.id);
+                              toast('Monitor resumed', `${m.name} is being monitored again.`);
+                            } catch (err) { toast('Could not resume', errorMessage(err)); }
                           }}>
                             <Play size={16} /> Resume monitor
                           </button>
                         ) : (
-                          <button className="menu-item" onClick={() => {
-                            updateMonitor(m.id, { status: 'paused', lastChecked: 'Paused just now' });
-                            toast('Monitor paused', `${m.name} will not be checked until you resume it.`);
+                          <button className="menu-item" onClick={async () => {
                             close();
+                            try {
+                              await pauseMonitor(m.id);
+                              toast('Monitor paused', `${m.name} will not be checked until you resume it.`);
+                            } catch (err) { toast('Could not pause', errorMessage(err)); }
                           }}>
                             <Pause size={16} /> Pause monitor
                           </button>
                         )}
                         <div className="my-1.5 border-t border-line" />
-                        <button className="menu-item !text-red-300 hover:!bg-red-500/10" onClick={() => {
-                          deleteMonitor(m.id);
-                          toast('Monitor deleted', `${m.name} has been removed.`);
+                        <button className="menu-item !text-red-300 hover:!bg-red-500/10" onClick={async () => {
                           close();
+                          if (!window.confirm(`Delete monitor "${m.name}"? Its history will also be deleted.`)) return;
+                          try {
+                            await deleteMonitor(m.id);
+                            toast('Monitor deleted', `${m.name} has been removed.`);
+                          } catch (err) { toast('Could not delete', errorMessage(err)); }
                         }}>
                           <Trash2 size={16} /> Delete monitor
                         </button>

@@ -1,14 +1,14 @@
 """Monitor management APIs. Users only ever see their own monitors."""
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.api.serializers import monitor_out
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.database import SessionLocal, get_db
 from app.models import Monitor, MonitoringResult, User
 from app.monitoring.url_safety import UnsafeURLError, validate_url
 from app.schemas.schemas import (
@@ -19,6 +19,21 @@ from app.services import analytics
 from app.services.monitoring_service import check_monitor
 
 router = APIRouter(prefix="/monitors", tags=["Monitors"])
+
+
+def _initial_check(monitor_id: str) -> None:
+    """First check runs in the background so creation never blocks on the
+    network (a slow target + SSL read could otherwise take ~20s). The
+    monitor shows as 'pending' until the result lands."""
+    db = SessionLocal()
+    try:
+        monitor = db.get(Monitor, monitor_id)
+        if monitor is not None and monitor.is_active:
+            check_monitor(db, monitor)
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
 
 
 def _validate(payload_url: str, monitor_type: str, interval: int, keyword: str | None) -> None:
@@ -47,7 +62,8 @@ def list_monitors(user: User = Depends(get_current_user), db: Session = Depends(
 
 @router.post("", response_model=MonitorOut, status_code=status.HTTP_201_CREATED,
              summary="Create a monitor (first check runs immediately)")
-def create_monitor(payload: MonitorCreate, user: User = Depends(get_current_user),
+def create_monitor(payload: MonitorCreate, background_tasks: BackgroundTasks,
+                   user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
     _validate(payload.url, payload.monitor_type, payload.monitoring_interval, payload.keyword)
     count = db.scalar(select(func.count()).select_from(Monitor).where(Monitor.user_id == user.id))
@@ -64,7 +80,7 @@ def create_monitor(payload: MonitorCreate, user: User = Depends(get_current_user
     db.add(monitor)
     db.commit()
     db.refresh(monitor)
-    check_monitor(db, monitor)  # immediate first real check
+    background_tasks.add_task(_initial_check, monitor.id)
     db.refresh(monitor)
     return monitor_out(db, monitor)
 
@@ -105,12 +121,13 @@ def pause_monitor(monitor_id: str, user: User = Depends(get_current_user), db: S
 
 
 @router.post("/{monitor_id}/resume", response_model=MonitorOut, summary="Resume monitoring")
-def resume_monitor(monitor_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def resume_monitor(monitor_id: str, background_tasks: BackgroundTasks,
+                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     monitor = _own_monitor(db, user, monitor_id)
     monitor.is_active = True
     monitor.next_check_at = datetime.now(timezone.utc)
     db.commit()
-    check_monitor(db, monitor)
+    background_tasks.add_task(_initial_check, monitor.id)
     db.refresh(monitor)
     return monitor_out(db, monitor)
 

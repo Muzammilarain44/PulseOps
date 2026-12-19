@@ -5,7 +5,7 @@ import MonitorTable from '../components/MonitorTable';
 import { PageHeader, Select } from '../components/ui';
 
 type StatusFilter = 'all' | 'online' | 'offline' | 'degraded' | 'paused';
-type TypeFilter = 'all' | 'HTTPS' | 'HTTP' | 'API' | 'Ping' | 'Port' | 'Keyword';
+type TypeFilter = 'all' | 'HTTPS' | 'HTTP' | 'API' | 'Port' | 'Keyword';
 type SortKey = 'name' | 'response' | 'uptime';
 
 export default function Monitors() {
@@ -32,7 +32,7 @@ export default function Monitors() {
     return [...list].sort((a, b) =>
       sort === 'name' ? a.name.localeCompare(b.name)
         : sort === 'response' ? (a.responseTime || 9999) - (b.responseTime || 9999)
-          : b.uptime30d - a.uptime30d,
+          : (b.uptime30d ?? -1) - (a.uptime30d ?? -1),
     );
   }, [monitors, search, status, type, sort]);
 
@@ -89,7 +89,7 @@ export default function Monitors() {
             options={[
               { value: 'all', label: 'All types' },
               { value: 'HTTPS', label: 'HTTPS' }, { value: 'HTTP', label: 'HTTP' },
-              { value: 'API', label: 'API' }, { value: 'Ping', label: 'Ping' },
+              { value: 'API', label: 'API' },
               { value: 'Port', label: 'Port' }, { value: 'Keyword', label: 'Keyword' },
             ]}
           />

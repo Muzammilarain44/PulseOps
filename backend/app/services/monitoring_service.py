@@ -124,7 +124,7 @@ def maybe_check_ssl(db: Session, monitor: Monitor, force: bool = False) -> SSLRe
         if _now() - checked < timedelta(hours=12):
             return latest
 
-    info = fetch_certificate(monitor.url, timeout=monitor.timeout)
+    info = fetch_certificate(monitor.url, timeout=min(monitor.timeout, 5))
     warned = set(latest.warned_thresholds.split(",")) if latest and latest.warned_thresholds else set()
     # A renewed certificate (different expiry) resets the warning history.
     if latest and info.expires_at and latest.expires_at:

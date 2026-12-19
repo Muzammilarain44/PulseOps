@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CheckCircle2, ChevronDown, Clock3 } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { errorMessage, useApp } from '../context/AppContext';
 import { PageHeader, StatusBadge } from '../components/ui';
 
 type Filter = 'all' | 'active' | 'acknowledged' | 'resolved';
@@ -12,7 +12,7 @@ const SEVERITY = {
 } as const;
 
 export default function Incidents() {
-  const { incidents, updateIncident, toast } = useApp();
+  const { incidents, acknowledgeIncident, resolveIncident, toast } = useApp();
   const [filter, setFilter] = useState<Filter>('all');
   const [openId, setOpenId] = useState<string | null>(incidents[0]?.id ?? null);
 
@@ -43,7 +43,7 @@ export default function Incidents() {
         {[
           { label: 'Open right now', value: counts.active + counts.acknowledged, note: 'active + acknowledged' },
           { label: 'Resolved this month', value: counts.resolved, note: 'recovered automatically or manually' },
-          { label: 'Mean time to recovery', value: '14 min', note: 'average across resolved incidents' },
+          { label: 'Total incidents', value: counts.all, note: 'recorded from real monitoring checks' },
         ].map((s) => (
           <div key={s.label} className="card card-hover animate-fadeUp p-5">
             <p className="text-sm font-semibold text-secondary">{s.label}</p>
@@ -119,7 +119,7 @@ export default function Incidents() {
                       <p className="mt-2.5 text-sm font-medium leading-relaxed text-secondary">{inc.cause}</p>
                       <dl className="mt-5 space-y-2.5 text-sm">
                         {[
-                          ['Incident ID', `#${inc.id.replace('inc-', '')}`],
+                          ['Incident ID', `#${inc.id.slice(0, 8)}`],
                           ['Affected monitor', inc.monitor],
                           ['Started', inc.startedAt],
                           ['Duration', inc.duration],
@@ -133,16 +133,20 @@ export default function Incidents() {
                       {inc.status !== 'resolved' && (
                         <div className="mt-6 flex flex-wrap gap-2.5">
                           {inc.status === 'active' && (
-                            <button className="btn-ghost" onClick={() => {
-                              updateIncident(inc.id, { status: 'acknowledged' });
-                              toast('Incident acknowledged', 'You will not get repeat alerts for this incident.');
+                            <button className="btn-ghost" onClick={async () => {
+                              try {
+                                await acknowledgeIncident(inc.id);
+                                toast('Incident acknowledged', 'The incident is marked as acknowledged.');
+                              } catch (err) { toast('Could not acknowledge', errorMessage(err)); }
                             }}>
                               Acknowledge
                             </button>
                           )}
-                          <button className="btn-primary" onClick={() => {
-                            updateIncident(inc.id, { status: 'resolved', resolvedAt: 'Just now' });
-                            toast('Incident resolved', `${inc.monitor} incident marked as resolved.`);
+                          <button className="btn-primary" onClick={async () => {
+                            try {
+                              await resolveIncident(inc.id);
+                              toast('Incident resolved', `${inc.monitor} incident marked as resolved.`);
+                            } catch (err) { toast('Could not resolve', errorMessage(err)); }
                           }}>
                             Mark as resolved
                           </button>

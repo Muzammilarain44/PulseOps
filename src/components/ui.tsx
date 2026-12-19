@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, TrendingDown, TrendingUp } from 'lucide-react';
 import { Area, AreaChart, ResponsiveContainer, YAxis } from 'recharts';
-import type { IncidentStatus, MonitorStatus } from '../data/mock';
+import type { IncidentStatus, MonitorStatus } from '../types';
 import { useApp } from '../context/AppContext';
 
 /* ---------- Status badge ---------- */
@@ -10,6 +10,7 @@ const STATUS_STYLE: Record<string, { dot: string; text: string; bg: string; labe
   offline: { dot: 'bg-red-500', text: 'text-red-300', bg: 'bg-red-500/10 border-red-500/25', label: 'Offline' },
   degraded: { dot: 'bg-amber-400', text: 'text-amber-300', bg: 'bg-amber-400/10 border-amber-400/25', label: 'Degraded' },
   paused: { dot: 'bg-[#888]', text: 'text-secondary', bg: 'bg-white/5 border-line', label: 'Paused' },
+  pending: { dot: 'bg-[#888]', text: 'text-secondary', bg: 'bg-white/5 border-line', label: 'Pending' },
   active: { dot: 'bg-red-500', text: 'text-red-300', bg: 'bg-red-500/10 border-red-500/25', label: 'Active' },
   acknowledged: { dot: 'bg-amber-400', text: 'text-amber-300', bg: 'bg-amber-400/10 border-amber-400/25', label: 'Acknowledged' },
   resolved: { dot: 'bg-emerald-400', text: 'text-emerald-300', bg: 'bg-emerald-400/10 border-emerald-400/25', label: 'Resolved' },

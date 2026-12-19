@@ -1,4 +1,17 @@
-# PulseOps Frontend Integration Plan
+# PulseOps Frontend Integration
+
+**Status: COMPLETED (Phase 3, 2026-12-19).** The frontend is connected to
+this API: auth (register/login/refresh/logout/session restore), dashboard,
+monitors CRUD + pause/resume/check/edit/delete, incidents, analytics,
+notifications + preferences, settings (profile/password), and status-page
+management + public view all use real database data. Mock data was removed
+(`src/data/mock.ts` deleted). Verified with a production frontend build,
+24/24 backend tests, and a live browser E2E against a running backend +
+database (register → session restore → add monitor → dashboard/analytics/
+incidents → create status page → settings profile update).
+
+Remaining limitations are listed at the bottom. The original plan is kept
+below for reference.
 
 Phase 1 inspection result: the approved frontend lives at the repository
 root (`src/`, `index.html`, `package.json`, ...) — there is no `frontend/`
@@ -49,7 +62,7 @@ From `src/data/mock.ts` and the pages:
 | Top-bar search | Client-side over `GET /monitors` result (as today) | No backend change needed |
 | Date range selector | Pass `range=24h|7d|30d|90d` to dashboard/analytics calls | Same values the UI already uses |
 
-## Exact frontend changes required (design untouched)
+## Frontend changes that were made (design untouched)
 
 Only data-layer files change; no component markup, styling, layout or
 navigation changes:

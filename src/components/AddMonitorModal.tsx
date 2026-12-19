@@ -1,52 +1,101 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Activity, X } from 'lucide-react';
-import { useApp } from '../context/AppContext';
-import type { MonitorType } from '../data/mock';
+import { errorMessage, useApp } from '../context/AppContext';
+import type { MonitorType } from '../types';
 
-const TYPES: MonitorType[] = ['HTTPS', 'HTTP', 'API', 'Ping', 'Port', 'Keyword'];
-const INTERVALS = ['30 sec', '1 min', '5 min', '10 min', '30 min'];
+// Backend-supported types only. Ping/ICMP is intentionally not offered:
+// the backend does not implement it and we do not fake it.
+const TYPES: MonitorType[] = ['HTTPS', 'HTTP', 'API', 'Keyword', 'Port'];
+const INTERVALS: { label: string; seconds: number }[] = [
+  { label: '30 sec', seconds: 30 },
+  { label: '1 min', seconds: 60 },
+  { label: '5 min', seconds: 300 },
+  { label: '10 min', seconds: 600 },
+  { label: '30 min', seconds: 1800 },
+];
 const REGIONS = ['Frankfurt', 'Virginia', 'Singapore', 'London', 'Sydney'];
 
 export default function AddMonitorModal() {
-  const { addMonitorOpen, setAddMonitorOpen, addMonitor, toast } = useApp();
+  const {
+    addMonitorOpen, setAddMonitorOpen, editingMonitor, setEditingMonitor,
+    createMonitor, updateMonitor, toast,
+  } = useApp();
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [type, setType] = useState<MonitorType>('HTTPS');
-  const [interval, setIntervalValue] = useState('1 min');
+  const [interval, setIntervalSeconds] = useState(300);
   const [region, setRegion] = useState('Frankfurt');
+  const [keyword, setKeyword] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  if (!addMonitorOpen) return null;
+  const open = addMonitorOpen || editingMonitor !== null;
 
-  const close = () => { setAddMonitorOpen(false); setError(''); };
+  useEffect(() => {
+    if (editingMonitor) {
+      setName(editingMonitor.name);
+      setUrl(editingMonitor.url);
+      setType(editingMonitor.type);
+      setIntervalSeconds(editingMonitor.intervalSeconds);
+      setRegion(editingMonitor.region);
+      setKeyword(editingMonitor.keyword ?? '');
+      setError('');
+    }
+  }, [editingMonitor]);
 
-  const submit = (e: FormEvent) => {
+  if (!open) return null;
+
+  const close = () => {
+    setAddMonitorOpen(false);
+    setEditingMonitor(null);
+    setError('');
+    if (!editingMonitor) {
+      setName(''); setUrl(''); setType('HTTPS');
+      setIntervalSeconds(300); setRegion('Frankfurt'); setKeyword('');
+    }
+  };
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const cleanUrl = url.trim();
     if (!name.trim()) return setError('Give your monitor a name, for example "Main Website".');
     if (!cleanUrl) return setError('Enter the website URL or host you want to monitor.');
-    if ((type === 'HTTPS' || type === 'HTTP' || type === 'API' || type === 'Keyword') &&
-        !/^https?:\/\/[^\s]+\.[^\s]+/i.test(cleanUrl)) {
+    if (type !== 'Port' && !/^https?:\/\/[^\s]+\.[^\s]+/i.test(cleanUrl)) {
       return setError('That URL does not look valid. Use a full address like https://example.com');
     }
-    addMonitor({
-      name: name.trim(),
-      url: cleanUrl,
-      type,
-      status: 'online',
-      responseTime: 140 + Math.round(Math.random() * 160),
-      interval,
-      region,
-      sslDaysLeft: cleanUrl.startsWith('https://') ? 90 : null,
-    });
-    toast('Monitor added', `${name.trim()} is now being monitored every ${interval} (demo data).`);
-    setName(''); setUrl(''); setType('HTTPS'); setIntervalValue('1 min'); setRegion('Frankfurt');
-    close();
+    if (type === 'Keyword' && !keyword.trim()) {
+      return setError('Enter the keyword that must appear on the page.');
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const input = {
+        name: name.trim(),
+        url: cleanUrl,
+        monitor_type: type.toLowerCase(),
+        monitoring_interval: interval,
+        region,
+        keyword: type === 'Keyword' ? keyword.trim() : null,
+      };
+      if (editingMonitor) {
+        await updateMonitor(editingMonitor.id, input);
+        toast('Monitor updated', `${name.trim()} changes were saved.`);
+      } else {
+        const created = await createMonitor(input);
+        toast('Monitor added',
+          `${created.name} is now being monitored every ${created.interval}. First check: ${created.status}.`);
+      }
+      close();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-6"
-      onClick={close} role="dialog" aria-modal="true" aria-label="Add monitor">
+      onClick={close} role="dialog" aria-modal="true" aria-label={editingMonitor ? 'Edit monitor' : 'Add monitor'}>
       <form onSubmit={submit} onClick={(e) => e.stopPropagation()}
         className="max-h-[92vh] w-full max-w-[560px] animate-fadeUp overflow-y-auto rounded-t-3xl border border-line bg-[#0d0d0d] p-6 shadow-pop sm:rounded-3xl sm:p-7">
         <div className="flex items-start justify-between gap-4">
@@ -55,7 +104,9 @@ export default function AddMonitorModal() {
               <Activity size={21} strokeWidth={2.4} />
             </span>
             <div>
-              <h2 className="text-lg font-extrabold text-white">Add a new monitor</h2>
+              <h2 className="text-lg font-extrabold text-white">
+                {editingMonitor ? 'Edit monitor' : 'Add a new monitor'}
+              </h2>
               <p className="text-[13px] font-medium text-muted">We will check it on the interval you choose.</p>
             </div>
           </div>
@@ -70,8 +121,9 @@ export default function AddMonitorModal() {
               value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           </div>
           <div>
-            <label className="label" htmlFor="mon-url">Website URL</label>
-            <input id="mon-url" className="input" placeholder="https://example.com"
+            <label className="label" htmlFor="mon-url">{type === 'Port' ? 'Host and port' : 'Website URL'}</label>
+            <input id="mon-url" className="input"
+              placeholder={type === 'Port' ? 'db.example.com:5432' : 'https://example.com'}
               value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" />
           </div>
           <div>
@@ -89,12 +141,21 @@ export default function AddMonitorModal() {
               ))}
             </div>
           </div>
+          {type === 'Keyword' && (
+            <div>
+              <label className="label" htmlFor="mon-keyword">Keyword that must appear</label>
+              <input id="mon-keyword" className="input" placeholder="e.g. Welcome"
+                value={keyword} onChange={(e) => setKeyword(e.target.value)} />
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="mon-interval">Monitoring interval</label>
               <select id="mon-interval" className="input" value={interval}
-                onChange={(e) => setIntervalValue(e.target.value)}>
-                {INTERVALS.map((i) => <option key={i} className="bg-[#111]">{i}</option>)}
+                onChange={(e) => setIntervalSeconds(Number(e.target.value))}>
+                {INTERVALS.map((i) => (
+                  <option key={i.seconds} value={i.seconds} className="bg-[#111]">{i.label}</option>
+                ))}
               </select>
             </div>
             <div>
@@ -113,12 +174,11 @@ export default function AddMonitorModal() {
         </div>
 
         <div className="mt-7 flex gap-2.5">
-          <button type="button" onClick={close} className="btn-ghost flex-1">Cancel</button>
-          <button type="submit" className="btn-primary flex-1">Start monitoring</button>
+          <button type="button" onClick={close} className="btn-ghost flex-1" disabled={busy}>Cancel</button>
+          <button type="submit" className="btn-primary flex-1" disabled={busy}>
+            {busy ? 'Saving…' : editingMonitor ? 'Save changes' : 'Start monitoring'}
+          </button>
         </div>
-        <p className="mt-3.5 text-center text-xs font-medium text-muted">
-          Demo mode: the monitor is added locally. Live checks start when the backend is connected.
-        </p>
       </form>
     </div>
   );

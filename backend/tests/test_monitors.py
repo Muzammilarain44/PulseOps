@@ -21,7 +21,10 @@ def test_monitor_crud_pause_resume(client, auth):
     r = _create(client, auth)
     assert r.status_code == 201, r.text
     monitor = r.json()
-    assert monitor["status"] == "online"  # immediate (mocked) check recorded
+    # First check runs in the background; creation returns immediately.
+    assert monitor["status"] in ("pending", "online")
+    fetched = client.get(f"/api/v1/monitors/{monitor['id']}", headers=auth).json()
+    assert fetched["status"] == "online"  # background (mocked) check recorded
     assert monitor["type"] == "HTTPS"
     assert monitor["intervalSeconds"] == 300
     mid = monitor["id"]
@@ -36,7 +39,9 @@ def test_monitor_crud_pause_resume(client, auth):
     assert client.post(f"/api/v1/monitors/{mid}/check", headers=auth).status_code == 409
 
     r = client.post(f"/api/v1/monitors/{mid}/resume", headers=auth)
-    assert r.json()["status"] == "online"
+    assert r.status_code == 200
+    fetched = client.get(f"/api/v1/monitors/{mid}", headers=auth).json()
+    assert fetched["status"] == "online"
 
     history = client.get(f"/api/v1/monitors/{mid}/history", headers=auth).json()
     assert len(history) >= 2 and history[0]["status"] == "up"

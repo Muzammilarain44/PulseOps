@@ -1,6 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { ChevronDown, LifeBuoy, Mail, MessageSquare, Send } from 'lucide-react';
-import { useApp } from '../context/AppContext';
 import { PageHeader } from '../components/ui';
 
 const FAQS = [
@@ -21,29 +20,17 @@ const FAQS = [
     a: 'They see the overall status, each service with its current state, a 90-day uptime history bar, recent incidents, and an email subscribe box. It updates automatically from your monitors — you never edit it by hand.',
   },
   {
-    q: 'Is the data in this demo real?',
-    a: 'No. This is the frontend phase of PulseOps, so every number you see is realistic mock data stored in the browser. When the backend is connected, the same screens will show live checks from real servers.',
+    q: 'Is the data real?',
+    a: 'Yes. PulseOps is connected to its backend: monitors, checks, incidents, analytics and notifications all come from real database records created by the monitoring engine.',
   },
   {
     q: 'Which monitor type should I choose?',
-    a: 'Use HTTPS for websites, API for health endpoints that return JSON, Ping for servers without a website, Port for databases and custom services, and Keyword when you need a specific word to appear on the page.',
+    a: 'Use HTTPS for websites, API for health endpoints that return JSON, Port for databases and custom services, and Keyword when you need a specific word to appear on the page.',
   },
 ];
 
 export default function Help() {
-  const { toast } = useApp();
   const [open, setOpen] = useState<number | null>(0);
-  const [subject, setSubject] = useState('');
-  const [message, setMessage] = useState('');
-  const [sent, setSent] = useState(false);
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!subject.trim()) return toast('Add a subject', 'A short subject helps support reply faster.');
-    if (message.trim().length < 10) return toast('Message too short', 'Describe the problem in a sentence or two.');
-    setSent(true);
-    toast('Support request sent', 'We usually reply within one business day (demo).');
-  };
 
   return (
     <div>
@@ -85,37 +72,17 @@ export default function Help() {
               <MessageSquare size={20} className="text-white" />
               <h2 className="text-base font-bold text-white">Contact support</h2>
             </div>
-            {sent ? (
-              <div className="mt-5 rounded-2xl border border-emerald-400/25 bg-emerald-400/10 p-5">
-                <p className="text-sm font-bold text-emerald-200">Request received</p>
-                <p className="mt-1 text-sm font-medium leading-relaxed text-secondary">
-                  “{subject}” — our team will reply to your account email.
-                </p>
-                <button
-                  className="btn-ghost mt-4 !py-2 text-[13px]"
-                  onClick={() => { setSent(false); setSubject(''); setMessage(''); }}
-                >
-                  Send another message
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={submit} className="mt-5 space-y-4">
-                <div>
-                  <label className="label" htmlFor="help-subject">Subject</label>
-                  <input id="help-subject" className="input" placeholder="e.g. Monitor shows offline but site works"
-                    value={subject} onChange={(e) => setSubject(e.target.value)} />
-                </div>
-                <div>
-                  <label className="label" htmlFor="help-message">Message</label>
-                  <textarea id="help-message" className="input min-h-[130px] resize-y"
-                    placeholder="Tell us what happened, which monitor is affected, and when it started…"
-                    value={message} onChange={(e) => setMessage(e.target.value)} />
-                </div>
-                <button type="submit" className="btn-primary w-full">
-                  <Send size={16} /> Send to support
-                </button>
-              </form>
-            )}
+            <div className="mt-5 rounded-2xl border border-line bg-card2 p-5">
+              <p className="text-sm font-bold text-white">In-app support tickets are not yet available</p>
+              <p className="mt-1.5 text-sm font-medium leading-relaxed text-secondary">
+                The backend does not have a support-ticket endpoint yet, so there is no
+                form here pretending to send one. Email us instead and include your
+                monitor name — that reaches a real inbox.
+              </p>
+              <a href="mailto:support@pulseops.io" className="btn-primary mt-4 w-full">
+                <Send size={16} /> Email support@pulseops.io
+              </a>
+            </div>
           </section>
 
           <section className="card card-hover animate-fadeUp p-6">

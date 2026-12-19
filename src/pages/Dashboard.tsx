@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Activity, AlertTriangle, ArrowRight, CheckCircle2, Gauge, Globe, Plus,
@@ -8,21 +8,38 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
-import { useApp } from '../context/AppContext';
-import { getSeries, performanceSummary } from '../data/mock';
+import { errorMessage, useApp } from '../context/AppContext';
+import { dashboardApi, type DashboardOverview, type Performance } from '../api/dashboard';
+import type { SeriesPoint } from '../types';
 import MonitorTable from '../components/MonitorTable';
 import { ChartCard, ChartTooltip, LegendDot, StatCard, StatusBadge } from '../components/ui';
 
 export default function Dashboard() {
-  const { monitors, incidents, dateRange, search, setAddMonitorOpen, userName } = useApp();
+  const { monitors, incidents, dateRange, search, setAddMonitorOpen, userName, dataLoading } = useApp();
   const navigate = useNavigate();
-  const series = useMemo(() => getSeries(dateRange), [dateRange]);
+  const [overview, setOverview] = useState<DashboardOverview | null>(null);
+  const [series, setSeries] = useState<SeriesPoint[]>([]);
+  const [performance, setPerformance] = useState<Performance | null>(null);
+  const [error, setError] = useState('');
 
-  const online = monitors.filter((m) => m.status === 'online').length;
+  useEffect(() => {
+    let cancelled = false;
+    setError('');
+    Promise.all([
+      dashboardApi.overview(dateRange),
+      dashboardApi.charts(dateRange),
+      dashboardApi.performance(dateRange),
+    ]).then(([o, c, perf]) => {
+      if (cancelled) return;
+      setOverview(o); setSeries(c); setPerformance(perf);
+    }).catch((err) => { if (!cancelled) setError(errorMessage(err)); });
+    return () => { cancelled = true; };
+  }, [dateRange, monitors.length]);
+
+  const online = overview?.onlineMonitors ?? monitors.filter((m) => m.status === 'online').length;
+  const totalMonitors = overview?.totalMonitors ?? monitors.length;
   const activeIncidents = incidents.filter((i) => i.status !== 'resolved');
-  const overallUptime = monitors.length
-    ? monitors.reduce((sum, m) => sum + m.uptime30d, 0) / monitors.length
-    : 0;
+  const overallUptime = overview?.overallUptime ?? null;
 
   const visibleMonitors = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -56,34 +73,63 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {error && (
+        <div className="mb-4 rounded-2xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm font-semibold text-red-200">
+          {error}
+        </div>
+      )}
+      {dataLoading && monitors.length === 0 && (
+        <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Loading dashboard">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="card h-[168px] animate-pulse p-5">
+              <div className="h-10 w-10 rounded-xl bg-card2" />
+              <div className="mt-5 h-4 w-28 rounded bg-card2" />
+              <div className="mt-3 h-9 w-20 rounded bg-card2" />
+            </div>
+          ))}
+        </div>
+      )}
+      {!dataLoading && totalMonitors === 0 && (
+        <div className="card mb-4 px-6 py-10 text-center">
+          <p className="text-lg font-extrabold text-white">No monitors yet</p>
+          <p className="mx-auto mt-1.5 max-w-md text-sm font-medium text-secondary">
+            Add your first website or API and PulseOps will start real checks.
+            Uptime and charts will appear from actual monitoring results.
+          </p>
+          <button className="btn-primary mt-5" onClick={() => setAddMonitorOpen(true)}>
+            <Plus size={17} strokeWidth={2.6} /> Add your first monitor
+          </button>
+        </div>
+      )}
+
       {/* Overview cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={<Activity size={19} />} title="Total Monitors"
-          value={String(monitors.length)}
-          delta="+2" deltaGood comparison={`vs. previous ${rangeLabel}`}
-          spark={[4, 4, 5, 5, 6, 6, 7, 8]} sparkColor="#38bdf8"
+          value={String(totalMonitors)}
+          delta={totalMonitors ? `${totalMonitors} total` : 'None yet'} deltaGood comparison={`vs. previous ${rangeLabel}`}
+          spark={series.slice(-12).map((p) => p.checks)} sparkColor="#38bdf8"
         />
         <StatCard
           icon={<CheckCircle2 size={19} />} title="Online Monitors"
-          value={String(online)} suffix={`/ ${monitors.length}`}
-          delta={`${monitors.length ? Math.round((online / monitors.length) * 100) : 0}%`} deltaGood={online >= monitors.length - 2}
+          value={String(online)} suffix={`/ ${totalMonitors}`}
+          delta={totalMonitors ? `${Math.round((online / totalMonitors) * 100)}%` : '—'} deltaGood={totalMonitors > 0 && online === totalMonitors}
           comparison="currently responding normally"
-          spark={[6, 7, 7, 6, 7, 8, 7, online]} sparkColor="#34d399"
+          spark={series.slice(-12).map((p) => p.uptime ?? 0)} sparkColor="#34d399"
         />
         <StatCard
           icon={<AlertTriangle size={19} />} title="Active Incidents"
-          value={String(activeIncidents.length)}
+          value={String(overview?.activeIncidents ?? activeIncidents.length)}
           delta={activeIncidents.length > 0 ? `${activeIncidents.length} open` : 'All clear'}
           deltaGood={activeIncidents.length === 0}
           comparison="need your attention right now"
-          spark={[1, 2, 1, 3, 2, 1, 2, activeIncidents.length]} sparkColor="#f87171"
+          spark={series.slice(-12).map((p) => p.downtimeMin)} sparkColor="#f87171"
         />
         <StatCard
           icon={<Gauge size={19} />} title="Overall Uptime"
-          value={overallUptime.toFixed(2)} suffix="%"
-          delta="+0.04%" deltaGood comparison={`average over the ${rangeLabel}`}
-          spark={series.slice(-12).map((p) => p.uptime)} sparkColor="#a78bfa"
+          value={overallUptime === null ? '—' : overallUptime.toFixed(2)} suffix={overallUptime === null ? undefined : '%'}
+          delta={overallUptime === null ? 'No data yet' : 'Live'} deltaGood={overallUptime !== null} comparison={`average over the ${rangeLabel}`}
+          spark={series.slice(-12).map((p) => p.uptime ?? 0)} sparkColor="#a78bfa"
         />
       </div>
 
@@ -93,7 +139,7 @@ export default function Dashboard() {
           className="xl:col-span-3"
           title="Uptime Overview"
           subtitle={`Uptime percentage across all monitors · ${rangeLabel}`}
-          right={<div className="flex gap-4"><LegendDot color="#34d399" label="Main Website" /><LegendDot color="#38bdf8" label="API Server" /></div>}
+          right={<div className="flex gap-4"><LegendDot color="#34d399" label="All monitors" /></div>}
         >
           <div className="h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -108,8 +154,7 @@ export default function Dashboard() {
                 <XAxis dataKey="label" tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={36} />
                 <YAxis domain={[96, 100]} tickLine={false} axisLine={false} unit="%" />
                 <Tooltip content={<ChartTooltip unit="%" />} />
-                <Area type="monotone" dataKey="mainSite" name="Main Website" stroke="#34d399" strokeWidth={2.5} fill="url(#uptimeFill)" />
-                <Area type="monotone" dataKey="api" name="API Server" stroke="#38bdf8" strokeWidth={2.5} fill="#38bdf8" fillOpacity={0.08} />
+                <Area type="monotone" dataKey="uptime" name="Uptime" stroke="#34d399" strokeWidth={2.5} fill="url(#uptimeFill)" connectNulls />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -128,8 +173,8 @@ export default function Dashboard() {
                 <XAxis dataKey="label" tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={36} />
                 <YAxis tickLine={false} axisLine={false} unit="ms" />
                 <Tooltip content={<ChartTooltip unit=" ms" />} />
-                <Line type="monotone" dataKey="response" name="Average" stroke="#fbbf24" strokeWidth={2.5} dot={false} />
-                <Line type="monotone" dataKey="p95" name="p95" stroke="#f472b6" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="response" name="Average" stroke="#fbbf24" strokeWidth={2.5} dot={false} connectNulls />
+                <Line type="monotone" dataKey="p95" name="p95" stroke="#f472b6" strokeWidth={2.5} dot={false} connectNulls />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -185,7 +230,7 @@ export default function Dashboard() {
             <div>
               <h2 className="text-base font-bold text-white">Monitor Status</h2>
               <p className="mt-0.5 text-[13px] font-medium text-muted">
-                {search.trim() ? `Filtered by “${search}”` : 'Live status of your most important monitors (demo data)'}
+                {search.trim() ? `Filtered by “${search}”` : 'Live status of your most important monitors '}
               </p>
             </div>
             <Link to="/monitors" className="inline-flex items-center gap-1.5 text-sm font-bold text-white transition hover:gap-2.5">
@@ -241,12 +286,12 @@ export default function Dashboard() {
         </div>
         <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
           {[
-            { icon: <CheckCircle2 size={18} />, label: 'Uptime', value: `${performanceSummary.uptime}%` },
-            { icon: <AlertTriangle size={18} />, label: 'Downtime', value: `${performanceSummary.downtime}%` },
-            { icon: <Timer size={18} />, label: 'Avg. response', value: `${performanceSummary.avgResponse} ms` },
-            { icon: <Activity size={18} />, label: 'Total checks', value: performanceSummary.totalChecks.toLocaleString() },
-            { icon: <Gauge size={18} />, label: 'Mean time to recovery', value: performanceSummary.mttr },
-            { icon: <ShieldCheck size={18} />, label: 'SSL certificates', value: `${performanceSummary.sslMonitored} monitored` },
+            { icon: <CheckCircle2 size={18} />, label: 'Uptime', value: performance?.uptime == null ? '—' : `${performance.uptime}%` },
+            { icon: <AlertTriangle size={18} />, label: 'Downtime', value: performance?.downtime == null ? '—' : `${performance.downtime}%` },
+            { icon: <Timer size={18} />, label: 'Avg. response', value: performance?.avgResponseTime == null ? '—' : `${Math.round(performance.avgResponseTime)} ms` },
+            { icon: <Activity size={18} />, label: 'Total checks', value: (performance?.totalChecks ?? 0).toLocaleString() },
+            { icon: <Gauge size={18} />, label: 'Mean time to recovery', value: performance?.mttrSeconds == null ? '—' : `${Math.round(performance.mttrSeconds / 60)} min` },
+            { icon: <ShieldCheck size={18} />, label: 'SSL certificates', value: `${monitors.filter((m) => m.sslDaysLeft !== null).length} monitored` },
           ].map((s) => (
             <div key={s.label} className="rounded-2xl border border-line bg-card2 p-4">
               <span className="text-white">{s.icon}</span>

@@ -1,29 +1,49 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
-import { useApp } from '../context/AppContext';
-import { DATE_RANGES, getSeries } from '../data/mock';
+import { errorMessage, useApp } from '../context/AppContext';
+import { analyticsApi } from '../api/analytics';
+import { dashboardApi, type DashboardOverview } from '../api/dashboard';
+import type { SeriesPoint } from '../types';
+import { DATE_RANGES } from '../types';
 import { ChartCard, ChartTooltip, LegendDot, PageHeader, Select } from '../components/ui';
 
 export default function Analytics() {
-  const { dateRange, setDateRange, monitors, toast } = useApp();
-  const series = useMemo(() => getSeries(dateRange), [dateRange]);
+  const { dateRange, setDateRange, toast } = useApp();
+  const [overview, setOverview] = useState<DashboardOverview | null>(null);
+  const [series, setSeries] = useState<SeriesPoint[]>([]);
+  const [byMonitor, setByMonitor] = useState<any[]>([]);
+  const [error, setError] = useState('');
   const rangeLabel = { '24h': 'last 24 hours', '7d': 'last 7 days', '30d': 'last 30 days', '90d': 'last 90 days' }[dateRange];
 
+  useEffect(() => {
+    let cancelled = false;
+    setError('');
+    Promise.all([
+      analyticsApi.overview(dateRange),
+      dashboardApi.charts(dateRange),
+      analyticsApi.byMonitor(dateRange),
+    ]).then(([o, c, b]) => {
+      if (cancelled) return;
+      setOverview(o); setSeries(c); setByMonitor(b);
+    }).catch((err) => { if (!cancelled) setError(errorMessage(err)); });
+    return () => { cancelled = true; };
+  }, [dateRange]);
+
   const totals = useMemo(() => ({
-    avgUptime: series.reduce((s, p) => s + p.uptime, 0) / series.length,
-    avgResponse: Math.round(series.reduce((s, p) => s + p.response, 0) / series.length),
-    downtime: series.reduce((s, p) => s + p.downtimeMin, 0),
-    checks: series.reduce((s, p) => s + p.checks, 0),
-  }), [series]);
+    avgUptime: overview?.overallUptime ?? null,
+    avgResponse: overview?.avgResponseTime ?? null,
+    downtime: series.reduce((sum, p) => sum + p.downtimeMin, 0),
+    checks: overview?.totalChecks ?? 0,
+  }), [overview, series]);
 
   const exportCsv = () => {
     const header = 'period,uptime_percent,avg_response_ms,p95_ms,downtime_minutes,checks';
     const rows = series.map((p) =>
-      [p.label, p.uptime, p.response, p.p95, p.downtimeMin, p.checks].join(','));
+      [p.label, p.uptime ?? '', p.response ?? '', p.p95 ?? '', p.downtimeMin, p.checks].join(','));
     const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -50,11 +70,22 @@ export default function Analytics() {
         }
       />
 
+      {error && (
+        <div className="mb-4 rounded-2xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm font-semibold text-red-200">{error}</div>
+      )}
+      {!error && overview && overview.totalChecks === 0 && (
+        <div className="card mb-4 px-6 py-8 text-center">
+          <p className="text-base font-bold text-white">No monitoring data yet</p>
+          <p className="mt-1 text-sm font-medium text-secondary">
+            Add a monitor and analytics will be calculated from real checks. Nothing is invented here.
+          </p>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         {[
-          { label: 'Average uptime', value: `${totals.avgUptime.toFixed(2)}%`, note: rangeLabel },
-          { label: 'Average response', value: `${totals.avgResponse} ms`, note: 'across all monitors' },
-          { label: 'Total downtime', value: `${totals.downtime} min`, note: 'all monitors combined' },
+          { label: 'Average uptime', value: totals.avgUptime === null ? '—' : `${totals.avgUptime.toFixed(2)}%`, note: rangeLabel },
+          { label: 'Average response', value: totals.avgResponse === null ? '—' : `${Math.round(totals.avgResponse)} ms`, note: 'across all monitors' },
+          { label: 'Failed checks', value: `${totals.downtime}`, note: 'downtime checks in this period' },
           { label: 'Monitoring checks', value: totals.checks.toLocaleString(), note: 'completed in this period' },
         ].map((s) => (
           <div key={s.label} className="card card-hover animate-fadeUp p-5">
@@ -69,7 +100,7 @@ export default function Analytics() {
         className="mt-4"
         title="Uptime Analytics"
         subtitle={`Uptime percentage per period · ${rangeLabel}`}
-        right={<div className="flex gap-4"><LegendDot color="#34d399" label="All monitors" /><LegendDot color="#38bdf8" label="API Server" /></div>}
+        right={<div className="flex gap-4"><LegendDot color="#34d399" label="All monitors" /></div>}
       >
         <div className="h-[320px]">
           <ResponsiveContainer width="100%" height="100%">
@@ -84,8 +115,7 @@ export default function Analytics() {
               <XAxis dataKey="label" tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={36} />
               <YAxis domain={[96, 100]} tickLine={false} axisLine={false} unit="%" />
               <Tooltip content={<ChartTooltip unit="%" />} />
-              <Area type="monotone" dataKey="uptime" name="All monitors" stroke="#34d399" strokeWidth={2.5} fill="url(#analyticsUptime)" />
-              <Area type="monotone" dataKey="api" name="API Server" stroke="#38bdf8" strokeWidth={2.5} fill="#38bdf8" fillOpacity={0.07} />
+              <Area type="monotone" dataKey="uptime" name="All monitors" stroke="#34d399" strokeWidth={2.5} fill="url(#analyticsUptime)" connectNulls />
             </AreaChart>
           </ResponsiveContainer>
         </div>
@@ -104,8 +134,8 @@ export default function Analytics() {
                 <XAxis dataKey="label" tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={36} />
                 <YAxis tickLine={false} axisLine={false} unit="ms" />
                 <Tooltip content={<ChartTooltip unit=" ms" />} />
-                <Line type="monotone" dataKey="response" name="Average" stroke="#fbbf24" strokeWidth={2.5} dot={false} />
-                <Line type="monotone" dataKey="p95" name="p95" stroke="#f472b6" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="response" name="Average" stroke="#fbbf24" strokeWidth={2.5} dot={false} connectNulls />
+                <Line type="monotone" dataKey="p95" name="p95" stroke="#f472b6" strokeWidth={2.5} dot={false} connectNulls />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -134,7 +164,7 @@ export default function Analytics() {
         <div className="px-6 pb-2 pt-6">
           <h2 className="text-base font-bold text-white">Performance by Monitor</h2>
           <p className="mt-0.5 text-[13px] font-medium text-muted">
-            Ranked by 30-day uptime. Bars are coloured inside the chart area only.
+            Ranked by uptime in the selected range, from real monitoring results.
           </p>
         </div>
         <div className="overflow-x-auto">
@@ -142,33 +172,33 @@ export default function Analytics() {
             <thead>
               <tr className="border-b border-line">
                 <th className="th">Monitor</th>
-                <th className="th">Uptime (30d)</th>
+                <th className="th">Uptime</th>
                 <th className="th w-[34%]">Uptime bar</th>
                 <th className="th">Avg. response</th>
-                <th className="th">Checks today</th>
+                <th className="th">Checks in range</th>
               </tr>
             </thead>
             <tbody>
-              {[...monitors].sort((a, b) => b.uptime30d - a.uptime30d).map((m, i) => (
-                <tr key={m.id} className="border-b border-[#1c1c1c] transition last:border-0 hover:bg-card2">
+              {byMonitor.map((m, i) => (
+                <tr key={m.monitorId} className="border-b border-[#1c1c1c] transition last:border-0 hover:bg-card2">
                   <td className="td">
                     <span className="block font-bold text-white">{m.name}</span>
                     <span className="mt-0.5 block text-xs font-medium text-muted">{m.url}</span>
                   </td>
-                  <td className="td"><span className="font-bold text-white">{m.uptime30d.toFixed(2)}%</span></td>
+                  <td className="td"><span className="font-bold text-white">{m.uptime === null ? '—' : `${m.uptime.toFixed(2)}%`}</span></td>
                   <td className="td">
                     <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#242424]">
                       <div
                         className="h-full rounded-full"
                         style={{
-                          width: `${Math.max(4, ((m.uptime30d - 97) / 3) * 100)}%`,
+                          width: `${m.uptime === null ? 0 : Math.max(4, ((m.uptime - 97) / 3) * 100)}%`,
                           background: ['#34d399', '#38bdf8', '#a78bfa', '#fbbf24', '#f472b6', '#2dd4bf', '#f87171', '#94a3b8'][i % 8],
                         }}
                       />
                     </div>
                   </td>
-                  <td className="td"><span className="font-bold text-white">{m.responseTime ? `${m.responseTime} ms` : '—'}</span></td>
-                  <td className="td font-medium">{m.checksToday.toLocaleString()}</td>
+                  <td className="td"><span className="font-bold text-white">{m.avgResponseTime ? `${Math.round(m.avgResponseTime)} ms` : '—'}</span></td>
+                  <td className="td font-medium">{m.totalChecks.toLocaleString()}</td>
                 </tr>
               ))}
             </tbody>

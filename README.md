@@ -1,110 +1,116 @@
-# PulseOps — Website & API Monitoring (Frontend)
+# PulseOps — Website & API Monitoring
 
-PulseOps is a premium, desktop-first SaaS frontend for monitoring website
-availability, uptime, downtime, response time, SSL certificates, incidents
-and performance analytics.
+PulseOps is a full-stack SaaS platform for monitoring website availability,
+uptime, downtime, response time, SSL certificates, incidents and
+performance analytics — with a premium black & white monochrome dashboard.
 
-**Phase 1 is frontend only.** There is no backend yet and no live checks are
-running: every number on screen is realistic mock data, clearly labelled
-"Demo data" in the interface. The mock shapes in `src/data/mock.ts` are the
-intended API contract for the backend phase.
+- **Frontend** (repository root): React 19 + TypeScript + Vite + Tailwind +
+  Lucide + Recharts + React Router. Desktop-first, responsive to mobile.
+- **Backend** (`backend/`): Python 3.12 + FastAPI + PostgreSQL +
+  SQLAlchemy 2 + Alembic, with a real monitoring engine (SSRF-protected),
+  JWT auth, incidents, SSL expiry checks, notifications and public status
+  pages. See [`backend/README.md`](backend/README.md).
 
-## Design system
+The frontend is connected to the backend API — monitors, checks, incidents,
+analytics and notifications all come from real database records. There is
+no mock data in the app.
 
-Strict black & white monochrome theme. Colour appears only inside charts
-(and subtle green/amber/red status indicators).
+## Run the complete project locally
 
-| Token | Value | Used for |
-|---|---|---|
-| Main background | `#000000` | App background |
-| Sidebar background | `#050505` | Fixed left sidebar |
-| Card background | `#111111` | Dashboard cards |
-| Secondary card | `#151515` | Nested cards, hover states |
-| Borders | `#292929` | All borders and dividers |
-| Primary text | `#FFFFFF` | Headings, numbers, important text |
-| Secondary text | `#B3B3B3` | Supporting text |
-| Muted text | `#888888` | Captions, table headers |
-
-Buttons are white with black text (primary) or black/transparent with white
-text and a grey border (secondary). No purple, no blue branding, no
-gradients in the UI chrome, no neon glow. Typography is Inter.
-
-## Tech stack
-
-- React 19 + TypeScript
-- Vite 6
-- Tailwind CSS 3 (design tokens in `tailwind.config.js`)
-- Lucide React icons
-- Recharts (all analytics graphs)
-- React Router 7 (hash routing, so the built app also works from static
-  hosting and local files without server rewrites)
-
-## Run it
+**1. Backend + PostgreSQL (Docker):**
 
 ```bash
+cd backend
+docker compose up --build
+# API: http://localhost:8000 · Docs: http://localhost:8000/docs
+```
+
+Or without Docker (SQLite quick start):
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env   # set DATABASE_URL=sqlite:///./pulseops.db and a real SECRET_KEY
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+**2. Frontend:**
+
+```bash
+cp .env.example .env.local   # VITE_API_BASE_URL=http://localhost:8000
 npm install
-npm run dev        # http://localhost:5173
+npm run dev                  # http://localhost:5173
 ```
 
-Production build:
+Then open the app, register an account, add a monitor, and watch real
+checks, uptime and incidents appear.
 
-```bash
-npm run build      # type-checks, then builds into dist/
-npm run preview    # preview the production build
-```
+## Environment variables
 
-## Pages
+Frontend (`.env.local`, never commit real secrets):
 
-| Route | Page | Highlights |
-|---|---|---|
-| `#/` | Dashboard | Welcome header, 4 metric cards with sparklines, Uptime Overview, Response Time, Website Availability and Historical Performance charts, monitor status table, recent incidents, performance summary |
-| `#/monitors` | Monitors | Status tabs, search, type filter, sorting, Add Monitor modal, per-monitor actions (details, check now, pause/resume, delete), detail modal with response chart and SSL status |
-| `#/incidents` | Incidents | Active / acknowledged / resolved filters, severity, expandable detail with cause and event timeline, acknowledge and resolve actions |
-| `#/analytics` | Analytics | Date-range driven uptime, response-time and downtime charts, per-monitor performance table, CSV export |
-| `#/status` | Status Page | Public status page preview: overall status banner, per-service 90-day uptime bars, recent incidents, email subscribe, copy public link |
-| `#/settings` | Settings | Profile, account/plan, notification preferences with toggles, password change with validation, two-factor toggle |
-| `#/help` | Help & Support | FAQ accordion and a validated support form |
+| Variable | Meaning |
+|---|---|
+| `VITE_API_BASE_URL` | Backend base URL without `/api/v1`, e.g. `http://localhost:8000` |
 
-## Working interactions (all client-side for now)
+Backend variables (`DATABASE_URL`, `SECRET_KEY`, `FRONTEND_ORIGIN`,
+monitoring limits, optional `SMTP_*`) are documented in
+[`backend/.env.example`](backend/.env.example) and
+[`backend/README.md`](backend/README.md). Set `FRONTEND_ORIGIN` to the
+frontend's exact origin for CORS.
 
-- Sidebar navigation with active states, monitor/incident counts, mobile drawer
-- Global monitor search in the top bar with live results dropdown
-- Date range selector (24h / 7d / 30d / 90d) that re-drives every chart
-- Notifications dropdown with unread badge and mark-as-read
-- Profile dropdown, log out / sign back in screen
-- Add Monitor modal with URL validation; new monitors appear everywhere
-- Monitor table actions, incident acknowledge/resolve, settings toggles,
-  CSV export, status-page subscribe — all with toast confirmations
+## Authentication flow
+
+Register/login returns a short-lived JWT access token (kept in memory) and
+a rotating refresh token. The client refreshes automatically on 401
+(single-flight), restores the session after page reload, and logout revokes
+the refresh token on the backend. The backend issues JSON tokens (no
+HttpOnly-cookie flow yet), so the refresh token is stored in
+`localStorage` — a documented trade-off; see `src/api/client.ts`.
 
 ## Project structure
 
 ```
 src/
-  App.tsx                  Routes (pages are lazy-loaded)
-  main.tsx                 Entry point
-  index.css                Design tokens, base styles, component classes
-  context/AppContext.tsx   Shared app state (monitors, incidents, toasts…)
-  data/mock.ts             Types + realistic demo data + chart series
-  components/
-    Layout.tsx             Sidebar, top bar, search, notifications, profile
-    ui.tsx                 Badges, stat cards, chart cards, dropdowns, toasts
-    MonitorTable.tsx       Monitor table + detail modal
-    AddMonitorModal.tsx    Add-monitor form with validation
-  pages/
-    Dashboard.tsx  Monitors.tsx  Incidents.tsx  Analytics.tsx
-    StatusPage.tsx Settings.tsx  Help.tsx
+  api/          API service layer (client, auth, monitors, dashboard,
+                analytics, incidents, notifications, statusPages, settings)
+  components/   Layout, AuthScreen, MonitorTable, AddMonitorModal, ui
+  context/      AppContext — API-driven auth/monitors/incidents/notifications
+  pages/        Dashboard, Monitors, Incidents, Analytics, StatusPage,
+                Settings, Help
+  types/        Shared frontend types
+backend/
+  app/          FastAPI app (core, models, schemas, api, monitoring,
+                services, workers)
+  alembic/      Database migrations
+  tests/        24 pytest tests
+  docs/         FRONTEND_INTEGRATION.md — screen-to-endpoint mapping
 ```
 
-## Responsiveness
+## Design system
 
-Desktop-first, optimised for 1440px and 1920px (content caps at 1600px).
-The sidebar becomes a drawer on tablets/phones, grids collapse, and tables
-scroll horizontally inside their cards, so the layout also works on mobile.
+Strict black & white monochrome: `#000000` background, `#050505` sidebar,
+`#111111`/`#151515` cards, `#292929` borders, white headings/numbers,
+`#B3B3B3`/`#888888` secondary text. Colour appears only inside charts and
+subtle status indicators. Typography is Inter.
 
-## Next phase (backend — not built yet)
+## Tests
 
-1. API for monitors, checks, incidents, auth and notifications
-2. Scheduler that performs real HTTP/TCP checks from regions
-3. SSL expiry scanning and alert delivery (email first)
-4. Replace `src/data/mock.ts` calls with API calls — the types already match
-5. Persist settings, plans and the public status page per workspace
+```bash
+npm run build                        # frontend type-check + production build
+cd backend && python -m pytest -q    # 24 backend tests
+```
+
+## Current limitations
+
+- Not yet deployed; run locally or deploy frontend + backend + PostgreSQL
+  with the env vars above.
+- Email sending needs SMTP configuration; in-app notifications always work.
+- Status-page email subscriptions, weekly reports, billing/plan changes,
+  avatar upload, workspace/timezone preferences and two-factor auth are
+  not yet implemented on the backend and are labelled unavailable in the UI.
+- Ping/ICMP monitors are not supported (HTTPS/HTTP/API/keyword/port are).
+- The scheduler must run in one backend process; free-tier hosts that
+  sleep will pause checks while asleep.

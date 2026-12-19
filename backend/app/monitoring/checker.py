@@ -44,6 +44,10 @@ def _http_check(url: str, *, timeout: int, expected_status: int, keyword: str | 
         with httpx.Client(
             timeout=httpx.Timeout(timeout, connect=min(timeout, 5)),
             follow_redirects=False,
+            # Never route monitor checks through environment proxies: that
+            # would bypass the validated-IP pinning (SSRF) and can crash on
+            # malformed NO_PROXY values.
+            trust_env=False,
             transport=transport,
             headers={"User-Agent": USER_AGENT, "Accept": "*/*"},
         ) as client:
