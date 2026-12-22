@@ -4,6 +4,8 @@ PulseOps is a full-stack SaaS platform for monitoring website availability,
 uptime, downtime, response time, SSL certificates, incidents and
 performance analytics — with a premium black & white monochrome dashboard.
 
+![PulseOps dashboard](docs/screenshots/dashboard-desktop.png)
+
 - **Frontend** (repository root): React 19 + TypeScript + Vite + Tailwind +
   Lucide + Recharts + React Router. Desktop-first, responsive to mobile.
 - **Backend** (`backend/`): Python 3.12 + FastAPI + PostgreSQL +
